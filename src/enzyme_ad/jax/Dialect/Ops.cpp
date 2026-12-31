@@ -35,6 +35,7 @@
 #include "mlir/Dialect/SCF/IR/SCF.h"
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/IntegerSet.h"
+#include "mlir/IR/TypeUtilities.h"
 
 #include "stablehlo/dialect/StablehloOps.h"
 
@@ -1824,6 +1825,78 @@ LogicalResult OrgqrOp::verify() {
   if (n < k)
     return emitOpError("`enzymexla.lapack.orgqr` requires at most as "
                        "many reflectors as columns");
+
+  return success();
+}
+
+// Returns min(m, n), or a dynamic size if `m` or `n` is dynamic.
+static int64_t minDimSize(int64_t m, int64_t n) {
+  if (ShapedType::isDynamic(m) || ShapedType::isDynamic(n))
+    return ShapedType::kDynamic;
+  return std::min(m, n);
+}
+
+// Returns true if `value` has element type `elementType` and a shape
+// compatible with `batchShape` followed by `matrixShape`.
+static bool hasBatchedShape(Value value, Type elementType,
+                            ArrayRef<int64_t> batchShape,
+                            ArrayRef<int64_t> matrixShape) {
+  auto type = cast<RankedTensorType>(value.getType());
+  SmallVector<int64_t> shape(batchShape.begin(), batchShape.end());
+  shape.append(matrixShape.begin(), matrixShape.end());
+  return type.getElementType() == elementType &&
+         succeeded(verifyCompatibleShape(type.getShape(), shape));
+}
+
+LogicalResult GeqrfOp::verify() {
+  auto inputType = cast<RankedTensorType>(getInput().getType());
+  if (inputType.getRank() < 2)
+    return emitOpError("requires `input` to have at least 2 dimensions");
+
+  auto elementType = inputType.getElementType();
+  auto batchShape = inputType.getShape().drop_back(2);
+  auto m = inputType.getShape().take_back(2).front();
+  auto n = inputType.getShape().back();
+
+  if (!hasBatchedShape(getOutput(), elementType, batchShape, {m, n}))
+    return emitOpError(
+        "requires `output` to have the shape and element type of `input`");
+
+  if (!hasBatchedShape(getTau(), elementType, batchShape, {minDimSize(m, n)}))
+    return emitOpError("requires `tau` to have shape [..., min(m, n)] and the "
+                       "element type of `input`");
+
+  if (failed(verifyCompatibleShape(
+          cast<RankedTensorType>(getInfo().getType()).getShape(), batchShape)))
+    return emitOpError(
+        "requires `info` to have the batch dimensions of `input`");
+
+  return success();
+}
+
+LogicalResult QRFactorizationOp::verify() {
+  auto inputType = cast<RankedTensorType>(getInput().getType());
+  if (inputType.getRank() < 2)
+    return emitOpError("requires `input` to have at least 2 dimensions");
+
+  auto elementType = inputType.getElementType();
+  auto batchShape = inputType.getShape().drop_back(2);
+  auto m = inputType.getShape().take_back(2).front();
+  auto n = inputType.getShape().back();
+  auto k = minDimSize(m, n);
+
+  if (!hasBatchedShape(getQ(), elementType, batchShape, {m, k}))
+    return emitOpError("requires `Q` to have shape [..., m, min(m, n)] and the "
+                       "element type of `input`");
+
+  if (!hasBatchedShape(getR(), elementType, batchShape, {k, n}))
+    return emitOpError("requires `R` to have shape [..., min(m, n), n] and the "
+                       "element type of `input`");
+
+  if (failed(verifyCompatibleShape(
+          cast<RankedTensorType>(getInfo().getType()).getShape(), batchShape)))
+    return emitOpError(
+        "requires `info` to have the batch dimensions of `input`");
 
   return success();
 }
