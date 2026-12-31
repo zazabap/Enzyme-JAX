@@ -943,6 +943,10 @@ def QRFactorizationOp: EnzymeXLA_Op<"linalg.qr", [Pure]> {
 
     This operation is modeled after the mathematical formulation of the QR
     factorization, and not after LAPACK's compact formats.
+
+    `input` has shape [..., m, n], `Q` has shape [..., m, min(m, n)], `R` has
+    shape [..., min(m, n), n] and `info` has shape [...], with the status of
+    each matrix.
   }];
 
   let arguments = (ins
@@ -958,6 +962,8 @@ def QRFactorizationOp: EnzymeXLA_Op<"linalg.qr", [Pure]> {
   let assemblyFormat = [{
     $input attr-dict `:` functional-type($input, results)
   }];
+
+  let hasVerifier = 1;
 }
 
 def SVDFactorizationOp : EnzymeXLA_Op<"linalg.svd", [Pure]> {
@@ -993,8 +999,9 @@ def GeqrfOp : EnzymeXLA_Op<"lapack.geqrf", [Pure]> {
     This operation is modeled after LAPACK's *GEQRF routines, which returns the
     result in the QR packed format.
 
-    `input` has shape [..., m, n] and `info` has shape [...], with the status of
-    each matrix. It is zero on backends that do not report it.
+    `input` has shape [..., m, n], `tau` has shape [..., min(m, n)] and `info`
+    has shape [...], with the status of each matrix. It is zero on backends that
+    do not report it.
   }];
 
   let arguments = (ins HLO_Tensor : $input);
@@ -1008,6 +1015,8 @@ def GeqrfOp : EnzymeXLA_Op<"lapack.geqrf", [Pure]> {
   let assemblyFormat = [{
     $input attr-dict `:` functional-type($input, results)
   }];
+
+  let hasVerifier = 1;
 }
 
 def GeqrtOp : EnzymeXLA_Op<"lapack.geqrt", [Pure]> {
